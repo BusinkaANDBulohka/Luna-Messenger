@@ -532,7 +532,7 @@ function openChat(id,name){
   if(c.group){name=c.name;$("title").textContent=name;ava($("av"),name,c.av)}else ava($("av"),name,watch(peer(c)).av);
   const mail=c.group?null:(c.mails||{})[peer(c)];
   if(mail&&!watching){watching=true;ensurePresence(peer(c),mail);offs.push(db.doc("emails/"+mail).onSnapshot(p=>{other.p=p.data()||{};other.mail=mail;other.seen=other.p.seen;PRES[peer(c)]=other.seen||0;status();drawChats()}))}
-  $("pin").style.display=c.pin?"block":"none";$("pin").textContent=c.pin?"📌 "+c.pin.text:"";
+  $("pin").style.display=c.pin?"block":"none";$("pin").textContent=c.pin?"📌 "+c.pin.text:"";$("pin").onclick=()=>{const n=c.pin&&document.querySelector('.m[data-id="'+c.pin.id+'"]');if(n){n.scrollIntoView({behavior:"smooth",block:"center"});n.classList.remove("pin-focus");void n.offsetWidth;n.classList.add("pin-focus");setTimeout(()=>n.classList.remove("pin-focus"),1400)}};
   status();draw(false)},gone));
  offs.push(msgs().orderBy("at").limitToLast(100).onSnapshot(s=>{
   list=s.docs.map(d=>({id:d.id,...d.data()}));draw(true);
@@ -574,7 +574,7 @@ function draw(down){
 function menu(m){
  const a=$("acts");a.textContent="";
  const add=(n,f)=>el("",n,a,"button").onclick=f;
- const em=el("em","",a);for(const x of ["❤️","👍","😂","😮","😢","🔥"])el("",x,em,"button").onclick=()=>react(m,x);
+ const em=el("em","",a);for(const x of ["❤️","👍","👎","😂","😮","😢","🔥","👏","🎉","🤔","🥰","🤝"])el("",x,em,"button").onclick=()=>react(m,x);
  add("Переслать",()=>setTimeout(()=>forward(m)));
  add("Закрепить",()=>ref().update({pin:{id:m.id,text:label(m).slice(0,80)}}).catch(fail));
  if(m.img)add("Скачать фото",()=>Android.save(m.img.split(",")[1]));
@@ -654,8 +654,12 @@ function player(m){
  const video=!!m.video,src=m.video||m.voice;
  if(!src.startsWith(video?"data:video/webm;base64,":"data:audio/webm;base64,"))return document.createElement("i");
  const p=document.createElement(video?"video":"audio");p.src=src;
- if(video){p.className="round";p.poster="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><rect width="220" height="220" fill="#1b2050"/><circle cx="110" cy="110" r="34" fill="#f3ecd2"/><path d="M100 93l28 17-28 17z" fill="#1b2050"/></svg>');p.playsInline=true;p.preload="auto";p.onclick=()=>p.paused?p.play():p.pause()}else p.controls=true;
- return players[m.id]=p;
+ if(video){p.className="round";p.poster="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><rect width="220" height="220" fill="#1b2050"/><circle cx="110" cy="110" r="34" fill="#f3ecd2"/><path d="M100 93l28 17-28 17z" fill="#1b2050"/></svg>');p.playsInline=true;p.preload="auto";p.onclick=()=>p.paused?p.play():p.pause();return players[m.id]=p}
+ p.controls=true;
+ const wrap=document.createElement("div");wrap.className="voice-player";wrap.append(p);
+ const speed=document.createElement("button");speed.type="button";speed.className="voice-speed";speed.textContent="1×";
+ speed.onclick=e=>{e.stopPropagation();const rates=[1,1.5,2],i=rates.indexOf(p.playbackRate);p.playbackRate=rates[(i+1)%rates.length];speed.textContent=p.playbackRate+"×"};
+ wrap.append(speed);return players[m.id]=wrap;
 }
 function send(){
  const text=$("text").value.trim();if(!text)return;
@@ -859,4 +863,16 @@ for(const t of ["touchend","touchcancel"])box.addEventListener(t,e=>{if(!sw)retu
 #chat.wall::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:var(--wall) center/var(--wallsize,240px) fixed;opacity:.72}
 #chat.wall:has(#msgs){background:transparent!important}
 @media(prefers-reduced-motion:reduce){.av.online::after,.reaction-chip,.reaction-burst{animation:none!important}}
+</style>
+
+<style id="luna35-refresh-and-telegram-tools">
+.voice-player{display:flex;align-items:center;gap:5px;max-width:100%;min-width:0}
+.voice-player audio{width:min(230px,calc(100vw - 130px));min-width:0}
+.voice-speed{flex:none;padding:7px 9px;border-radius:12px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.15);font-size:12px;font-weight:700;color:var(--ink)}
+#pin{cursor:pointer;user-select:none;transition:background .18s,transform .18s}
+#pin:active{transform:scale(.985)}
+@keyframes pinnedFocus{0%,100%{filter:none;box-shadow:0 1px 2px rgba(0,0,0,.35)}35%,65%{filter:brightness(1.35);box-shadow:0 0 0 2px var(--accent),0 0 26px color-mix(in srgb,var(--accent) 45%,transparent)}}
+#msgs .m.pin-focus{animation:pinnedFocus 1.4s ease}
+#acts .em{max-height:176px;overflow:auto;overscroll-behavior:contain}
+@media(prefers-reduced-motion:reduce){#msgs .m.pin-focus{animation:none}}
 </style>

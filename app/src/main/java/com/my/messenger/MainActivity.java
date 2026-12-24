@@ -16,9 +16,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Ask Android to use the highest supported display mode up to 120 Hz.
+    // If the device supports only a lower refresh rate, it keeps that mode.
+    private void preferHighRefreshRate() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return;
+        try {
+            android.view.Display display = getWindowManager().getDefaultDisplay();
+            android.view.Display.Mode[] modes = display.getSupportedModes();
+            android.view.Display.Mode best = null;
+            for (android.view.Display.Mode mode : modes) {
+                float rate = mode.getRefreshRate();
+                if (rate <= 120.5f && (best == null || rate > best.getRefreshRate())) best = mode;
+            }
+            if (best != null) {
+                android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
+                params.preferredDisplayModeId = best.getModeId();
+                getWindow().setAttributes(params);
+            }
+        } catch (Exception ignored) { }
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        preferHighRefreshRate();
         web = new WebView(this);
+        web.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         getWindow().setStatusBarColor(0xFF090B12);
@@ -57,7 +79,7 @@ public class MainActivity extends Activity {
     }
 
     private volatile boolean visible;
-    @Override protected void onResume() { super.onResume(); visible = true; }
+    @Override protected void onResume() { super.onResume(); visible = true; preferHighRefreshRate(); }
     @Override protected void onPause() { visible = false; super.onPause(); }
     @Override protected void onDestroy() { stopService(new android.content.Intent(this, KeepAlive.class)); super.onDestroy(); }
 

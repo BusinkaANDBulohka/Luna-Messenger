@@ -45,3 +45,13 @@ LUNA 3.4 — GLASS MOTION & PRESENCE
 - Firestore rules do not need changes: presence reuses the existing emails/{email}.seen field; message size remains under the existing 950,000-character rules.
 
 Build: `assembleDebug` in Android Studio.
+
+
+LUNA 3.5 — HIGH REFRESH & CHAT TOOLS
+- App display name changed to Luna.
+- Android window requests the highest supported display mode up to 120 Hz; actual refresh rate remains controlled by the device and system settings.
+- WebView uses hardware rendering; CSS animations remain synchronized with display refresh.
+- Added 1x / 1.5x / 2x playback speed for voice messages.
+- Expanded message reactions.
+- Tapping the pinned-message banner scrolls to and highlights the pinned message.
+- Existing Firebase paths and message formats remain unchanged.
