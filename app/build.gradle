@@ -1,0 +1,7 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.my.messenger'
+    compileSdk 34
+    signingConfigs { debug { storeFile file('luna.p12'); storeType 'pkcs12'; storePassword 'lunakey'; keyAlias 'luna'; keyPassword 'lunakey' } }
+    defaultConfig { applicationId 'com.my.messenger'; minSdk 24; targetSdk 34; versionCode 34; versionName '3.4' }
+}

@@ -1,0 +1,224 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    function chatData(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data;
+    }
+
+    function inChat(chatId) {
+      return signedIn() && me() in chatData(chatId).members;
+    }
+
+    function blockedIn(chatId) {
+      return true in chatData(chatId).get('blocked', {}).values();
+    }
+
+    function iBlocked(chatId) {
+      return chatData(chatId).get('blocked', {}).get(me(), false) == true;
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function mapDiff(field) {
+      return request.resource.data.get(field, {}).diff(resource.data.get(field, {}));
+    }
+
+    function namesChanged() {
+      return mapDiff('names').affectedKeys();
+    }
+
+    // Пользователь может менять только собственную запись в names/mails.
+    function onlyMine(field) {
+      return mapDiff(field).changedKeys().hasOnly([me()])
+        && mapDiff(field).removedKeys().hasOnly([me()]);
+    }
+
+    function groupOk() {
+      return request.resource.data.name.size() <= 50
+        && request.resource.data.get('av', '').size() < 100000;
+    }
+
+    function groupUpdate() {
+      return !changed().hasAny(['group', 'owner', 'blocked', 'mails'])
+        && groupOk()
+        && (
+          // Владелец управляет группой, но не может удалить себя.
+          (
+            resource.data.owner == me()
+            && me() in request.resource.data.members
+          )
+          ||
+          // Участник может изменить только собственное отображаемое имя.
+          (
+            request.resource.data.members == resource.data.members
+            && !changed().hasAny(['name', 'av'])
+            && namesChanged().hasOnly([me()])
+          )
+          ||
+          // Участник может самостоятельно выйти из группы.
+          (
+            changed().hasOnly(['members'])
+            && request.resource.data.members == resource.data.members.removeAll([me()])
+          )
+        );
+    }
+
+    match /emails/{email} {
+      allow get: if signedIn();
+
+      allow create, update: if signedIn()
+        && request.auth.token.email == email
+        && request.resource.data.uid == me()
+        && request.resource.data.get('av', '').size() < 100000;
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn();
+
+      allow create, update: if signedIn()
+        && me() == userId
+        && request.resource.data.keys().hasOnly([
+          'av', 'name', 'username', 'bio', 'mood'
+        ])
+        && request.resource.data.get('av', '').size() < 100000
+        && request.resource.data.get('name', '').size() <= 100
+        && request.resource.data.get('username', '').size() <= 20
+        && request.resource.data.get('bio', '').size() <= 120
+        && request.resource.data.get('mood', '').size() <= 8;
+    }
+
+    match /stories/{storyId} {
+      allow read: if signedIn() && me() in resource.data.to;
+
+      allow create: if signedIn()
+        && request.resource.data.from == me()
+        && me() in request.resource.data.to
+        && request.resource.data.to.size() <= 500
+        && request.resource.data.img.size() < 900000
+        && request.resource.data.img[0:23] == 'data:image/jpeg;base64,';
+
+      allow delete: if signedIn()
+        && resource.data.from == me();
+    }
+
+    match /usernames/{username} {
+      allow get: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.uid == me()
+        && request.resource.data.mail == request.auth.token.email;
+
+      allow delete: if signedIn()
+        && resource.data.uid == me();
+    }
+
+    match /chats/{chatId} {
+      allow read: if signedIn()
+        && me() in resource.data.members;
+
+      allow create: if signedIn()
+        && request.resource.data.get('blocked', {}).size() == 0
+        && (
+          // Личный чат: ровно два участника и стабильный ID.
+          (
+            !('group' in request.resource.data)
+            && me() in request.resource.data.members
+            && request.resource.data.members.size() == 2
+            && chatId == request.resource.data.members[0] + '_'
+              + request.resource.data.members[1]
+            && request.resource.data.get('names', {}).keys()
+              .hasAll(request.resource.data.members)
+          )
+          ||
+          // Новая группа создаётся владельцем с самим собой в участниках.
+          (
+            request.resource.data.get('group', false) == true
+            && !chatId.matches('.*_.*')
+            && request.resource.data.owner == me()
+            && request.resource.data.members == [me()]
+            && groupOk()
+          )
+        );
+
+      allow update: if signedIn()
+        && me() in resource.data.members
+        && (
+          resource.data.get('group', false) == true
+            ? groupUpdate()
+            : (
+                !changed().hasAny(['group', 'owner'])
+                && request.resource.data.members == resource.data.members
+                && onlyMine('names')
+                && onlyMine('mails')
+                && mapDiff('blocked').affectedKeys().hasOnly([me()])
+              )
+        );
+
+      allow delete: if signedIn()
+        && me() in resource.data.members
+        && (
+          resource.data.get('group', false) == true
+            ? resource.data.owner == me()
+            : (
+                resource.data.get('blocked', {}).get(me(), false) == true
+                || !(true in resource.data.get('blocked', {}).values())
+              )
+        );
+
+      match /messages/{messageId} {
+        allow read: if inChat(chatId);
+
+        allow create: if inChat(chatId)
+          && !blockedIn(chatId)
+          && request.resource.data.from == me()
+          && request.resource.data.get('text', '').size() <= 2000
+          && request.resource.data.get('img', '').size() < 700000
+          && request.resource.data.get('voice', '').size() < 950000
+          && request.resource.data.get('video', '').size() < 950000;
+
+        allow update: if inChat(chatId)
+          && !blockedIn(chatId)
+          && (
+            (
+              resource.data.from == me()
+              && changed().hasOnly(['text', 'edited'])
+              && request.resource.data.get('text', '').size() <= 2000
+            )
+            ||
+            (
+              changed().hasOnly(['r'])
+              && request.resource.data.r.diff(resource.data.get('r', {}))
+                .affectedKeys().hasOnly([me()])
+            )
+          );
+
+        allow delete: if inChat(chatId)
+          && (
+            resource.data.from == me()
+            || (
+              chatData(chatId).get('group', false) == true
+                ? chatData(chatId).owner == me()
+                : (!blockedIn(chatId) || iBlocked(chatId))
+            )
+          );
+      }
+    }
+
+    // Все коллекции, не описанные выше, закрыты по умолчанию.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
