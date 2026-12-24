@@ -27,18 +27,12 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Create temporary signing key
+      - name: Restore original signing key
+        env:
+          LUNA_KEYSTORE_B64: ${{ secrets.LUNA_KEYSTORE_B64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore app/luna.p12 \
-            -storetype PKCS12 \
-            -storepass lunakey \
-            -keypass lunakey \
-            -alias luna \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Luna Messenger, OU=Build, O=Luna, L=Unknown, ST=Unknown, C=US"
+          echo "$LUNA_KEYSTORE_B64" | base64 --decode > app/luna.p12
+          test -s app/luna.p12
 
       - name: Build APK
         run: gradle --no-daemon assembleDebug
@@ -46,6 +40,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Luna-3.5-debug
+          name: Luna-3.5
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
