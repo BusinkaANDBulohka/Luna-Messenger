@@ -1,4 +1,3 @@
-
 name: Build Luna Messenger APK
 
 on:
@@ -28,54 +27,36 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Find Android project in ZIP
+      - name: Extract the native Kotlin project
         shell: bash
         run: |
-          mkdir -p extracted
-          FOUND=false
+          test -f luna-kotlin.zip || { echo "luna-kotlin.zip is missing"; exit 1; }
+          rm -rf extracted
+          mkdir extracted
+          unzip -oq luna-kotlin.zip -d extracted
+          test -f extracted/settings.gradle || { echo "settings.gradle missing from luna-kotlin.zip"; exit 1; }
+          test -f extracted/app/src/main/java/com/my/messenger/MainActivity.kt || { echo "Native MainActivity.kt missing"; exit 1; }
+          grep -q "androidx.compose" extracted/app/build.gradle || { echo "Jetpack Compose dependency missing"; exit 1; }
+          grep -q "@Composable" extracted/app/src/main/java/com/my/messenger/MainActivity.kt || { echo "Compose UI not found in MainActivity.kt"; exit 1; }
 
-          while IFS= read -r ZIP; do
-            echo "Checking archive: $ZIP"
-            rm -rf candidate
-            mkdir candidate
+      - name: Build native debug APK
+        run: gradle --no-daemon -p extracted clean :app:assembleDebug
 
-            if ! unzip -oq "$ZIP" -d candidate; then
-              continue
-            fi
-
-            SETTINGS=$(find candidate -type f \( \
-              -name settings.gradle \
-              -o -name settings.gradle.kts \
-            \) | head -n 1)
-
-            if [ -n "$SETTINGS" ]; then
-              rm -rf extracted
-              mv candidate extracted
-              FOUND=true
-              echo "Project found in $ZIP"
-              break
-            fi
-          done < <(find . -type f -iname '*.zip' -not -path './.git/*')
-
-          if [ "$FOUND" != "true" ]; then
-            echo "ERROR: No Android Gradle project found in ZIP archives."
+      - name: Verify APK output
+        shell: bash
+        run: |
+          APK="extracted/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK" || { echo "APK not found"; exit 1; }
+          SIZE=$(stat -c%s "$APK")
+          echo "Native APK size: $SIZE bytes"
+          if [ "$SIZE" -lt 2000000 ]; then
+            echo "APK is unexpectedly small; refusing to publish a likely wrong build."
             exit 1
           fi
-
-          SETTINGS=$(find extracted -type f \( \
-            -name settings.gradle \
-            -o -name settings.gradle.kts \
-          \) | head -n 1)
-
-          PROJECT_DIR="$(dirname "$SETTINGS")"
-          echo "PROJECT_DIR=$GITHUB_WORKSPACE/$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Build Debug APK
-        run: gradle --no-daemon -p "$PROJECT_DIR" clean :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Luna-Messenger-debug
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: extracted/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
