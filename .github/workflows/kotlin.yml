@@ -3,8 +3,7 @@ name: Build Luna Messenger APK
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -29,35 +28,47 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Find and extract project ZIP
+      - name: Find Android project in ZIP
         shell: bash
         run: |
-          ZIP_FILE=$(find . -type f -iname "luna-kotlin*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: luna-kotlin ZIP not found!"
-            find . -maxdepth 3 -type f
-            exit 1
-          fi
-
-          echo "Found archive: $ZIP_FILE"
           mkdir -p extracted
-          unzip -oq "$ZIP_FILE" -d extracted
+          FOUND=false
 
-      - name: Find Android project
-        shell: bash
-        run: |
-          SETTINGS=$(find extracted -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
+          while IFS= read -r ZIP; do
+            echo "Checking archive: $ZIP"
+            rm -rf candidate
+            mkdir candidate
 
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: settings.gradle not found!"
-            find extracted -maxdepth 4 -type f
+            if ! unzip -oq "$ZIP" -d candidate; then
+              continue
+            fi
+
+            SETTINGS=$(find candidate -type f \( \
+              -name settings.gradle \
+              -o -name settings.gradle.kts \
+            \) | head -n 1)
+
+            if [ -n "$SETTINGS" ]; then
+              rm -rf extracted
+              mv candidate extracted
+              FOUND=true
+              echo "Project found in $ZIP"
+              break
+            fi
+          done < <(find . -type f -iname '*.zip' -not -path './.git/*')
+
+          if [ "$FOUND" != "true" ]; then
+            echo "ERROR: No Android Gradle project found in ZIP archives."
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$SETTINGS")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project: $PROJECT_DIR"
+          SETTINGS=$(find extracted -type f \( \
+            -name settings.gradle \
+            -o -name settings.gradle.kts \
+          \) | head -n 1)
+
+          PROJECT_DIR="$(dirname "$SETTINGS")"
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE/$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Build Debug APK
         run: gradle --no-daemon -p "$PROJECT_DIR" clean :app:assembleDebug
