@@ -1,0 +1,51 @@
+name: Build Luna APK
+
+on:
+  push:
+    branches:
+      - luna-source
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Create temporary signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/luna.p12 \
+            -storetype PKCS12 \
+            -storepass lunakey \
+            -keypass lunakey \
+            -alias luna \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Luna Messenger, OU=Build, O=Luna, L=Unknown, ST=Unknown, C=US"
+
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Luna-3.5-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
